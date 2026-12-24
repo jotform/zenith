@@ -11,6 +11,12 @@ The format is inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0
 
 ---
 
+## [v3.9.0] - 2026-12-24
+
+- feat: add optional `getCommandParameters(builder, project, root)` target callback (sync or async) to pass per-project CLI arguments to `pnpm --filter <project> <script>`. Evaluated lazily only on execution (`MISS`, `STALE`, or `--noCache`) — never on cache `HIT` — and forwards array parameters via `execFileSync` without altering `Hasher` or `Cacher`.
+
+---
+
 ## [v3.8.1] - 2026-09-21
 
 - fix: expected S3/Redis cache misses (`NoSuchKey` / HTTP 404) no longer spam default logs during multi-format probes and hash checks. Unexpected remote errors still log at level 2; misses are only visible with `--logLevel 3`. Real target failures keep the structured `Zenith failed` block.
