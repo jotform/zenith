@@ -16,7 +16,8 @@ export interface TargetValue {
   compareRemoteHashes?: boolean,
   requiredFiles?: Array<string>,
   additionalFiles?: Array<string>,
-  afterGetHashCallback?: ((builder: BuildHelper, hash: string, project: string) => void)
+  afterGetHashCallback?: ((builder: BuildHelper, hash: string, project: string) => void),
+  getCommandParameters?: ((builder: BuildHelper, project: string, root: string) => string | Array<string> | undefined | Promise<string | Array<string> | undefined>)
 }
 
 export interface TargetObject {

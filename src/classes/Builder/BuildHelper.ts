@@ -265,8 +265,29 @@ export default class BuildHelper extends WorkerHelper {
     return !!packageJSON.scripts?.[script];
   }
 
-  async runTarget(buildPath: string, script: string, hash: string, root: string, outputs: Array<string>, buildProject: string, requiredFiles?: string[]): Promise<void> {
-    const { output, execTime, metrics } = await this.execute(buildPath, script, hash, root, outputs, buildProject, requiredFiles);
+  normalizeCommandParameters(rawParams: string | Array<string> | undefined): string | Array<string> | undefined {
+    if (Array.isArray(rawParams)) {
+      const filtered = rawParams.filter(Boolean);
+      return filtered.length > 0 ? filtered : undefined;
+    }
+    if (typeof rawParams === 'string') {
+      const trimmed = rawParams.trim();
+      return trimmed.length > 0 ? trimmed : undefined;
+    }
+    return undefined;
+  }
+
+  async runTarget(
+    buildPath: string,
+    script: string,
+    hash: string,
+    root: string,
+    outputs: Array<string>,
+    buildProject: string,
+    requiredFiles?: string[],
+    commandParameters?: string | Array<string>,
+  ): Promise<void> {
+    const { output, execTime, metrics } = await this.execute(buildPath, script, hash, root, outputs, buildProject, requiredFiles, false, commandParameters);
     if (!isCommandDummy(buildPath, script)) {
       Logger.log(2, this.outputColor, 'Cache does not exist for => ', buildProject, hash);
       this.recordProjectStats(buildProject, { status: 'MISS', execTime, metrics });
@@ -297,7 +318,20 @@ export default class BuildHelper extends WorkerHelper {
           script: this.command
         };
       }
-      const { outputs, script, constantDependencies, compareRemoteHashes, requiredFiles, additionalFiles } = config[this.command];
+      const {
+        outputs,
+        script,
+        constantDependencies,
+        compareRemoteHashes,
+        requiredFiles,
+        additionalFiles,
+        getCommandParameters
+      } = config[this.command];
+      const resolveCommandParameters = async (): Promise<string | Array<string> | undefined> => {
+        if (!getCommandParameters) return undefined;
+        const raw = await getCommandParameters(this, buildProject, root);
+        return this.normalizeCommandParameters(raw);
+      };
       const buildPath = path.join(ROOT_PATH, root);
       const hashStart = process.hrtime();
       const hash = await this.hasher.getHash(buildPath, script, this.debug, this.compareWith, constantDependencies, additionalFiles || []);
@@ -319,7 +353,8 @@ export default class BuildHelper extends WorkerHelper {
         return;
       }
       if (this.noCache) {
-        const execution = await this.execute(buildPath, script, '', root, outputs, buildProject, requiredFiles, this.noCache);
+        const commandParameters = await resolveCommandParameters();
+        const execution = await this.execute(buildPath, script, '', root, outputs, buildProject, requiredFiles, this.noCache, commandParameters);
         this.recordProjectStats(buildProject, { status: 'BUILT', execTime: execution.execTime, metrics: execution.metrics });
         await this.buildResolver(buildProject);
         return;
@@ -335,11 +370,13 @@ export default class BuildHelper extends WorkerHelper {
         Logger.log(3, this.outputColor, 'Recovering from cache', buildProject, 'with hash => ', hash);
         const { result: recoverResponse, metrics } = await this.anotherJob(hash, root, output, script, this.compareHash && !!compareRemoteHashes, this.logAffected);
         if (recoverResponse === 'Cache not found') {
-          await this.runTarget(buildPath, script, hash, root, outputs, buildProject, requiredFiles);
+          const commandParameters = await resolveCommandParameters();
+          await this.runTarget(buildPath, script, hash, root, outputs, buildProject, requiredFiles, commandParameters);
           break;
         }
         if (!recoverResponse) {
-          const execution = await this.execute(buildPath, script, hash, root, outputs, buildProject, requiredFiles);
+          const commandParameters = await resolveCommandParameters();
+          const execution = await this.execute(buildPath, script, hash, root, outputs, buildProject, requiredFiles, false, commandParameters);
           this.recordProjectStats(buildProject, { status: 'STALE', execTime: execution.execTime, metrics: execution.metrics });
         } else {
           this.recordProjectStats(buildProject, { status: 'HIT', metrics });

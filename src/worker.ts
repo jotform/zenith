@@ -1,5 +1,5 @@
 import workerpool from 'workerpool';
-import { execSync } from 'child_process';
+import { execFileSync, execSync } from 'child_process';
 import CacherFactory from './classes/Cache/CacheFactory';
 import { Readable } from 'stream';
 import { ROOT_PATH } from './utils/constants';
@@ -13,8 +13,38 @@ import ConfigHelperInstance from './classes/ConfigHelper';
 import HybridCacher from './classes/Cache/HybridCacher';
 import { CommandExecutionOutput, CacheRecoveryOutput } from './types';
 
-const execute = async (buildPath: string, targetCommand: string, hash: string, root: string, outputs: Array<string>, projectName: string, requiredFiles: string[] | undefined, noCache = false): Promise<CommandExecutionOutput> => {
-  const shellCommand = `pnpm --filter ${projectName} ${targetCommand}`;
+const runPnpmTarget = (projectName: string, targetCommand: string, commandParameters?: string | Array<string>): { command: string, output: string } => {
+  if (Array.isArray(commandParameters) && commandParameters.length > 0) {
+    const args = ['--filter', projectName, targetCommand, ...commandParameters];
+    const command = `pnpm ${args.join(' ')}`;
+    const output = execFileSync('pnpm', args, { cwd: ROOT_PATH, encoding: 'utf-8' });
+    return { command, output };
+  }
+  const trimmedParams = typeof commandParameters === 'string' ? commandParameters.trim() : '';
+  const command = trimmedParams
+    ? `pnpm --filter ${projectName} ${targetCommand} ${trimmedParams}`
+    : `pnpm --filter ${projectName} ${targetCommand}`;
+  const output = execSync(command, { cwd: ROOT_PATH, encoding: 'utf-8' });
+  return { command, output };
+};
+
+const execute = async (
+  buildPath: string,
+  targetCommand: string,
+  hash: string,
+  root: string,
+  outputs: Array<string>,
+  projectName: string,
+  requiredFiles: string[] | undefined,
+  noCache = false,
+  commandParameters?: string | Array<string>,
+): Promise<CommandExecutionOutput> => {
+  const displaySuffix = Array.isArray(commandParameters)
+    ? commandParameters.join(' ')
+    : (commandParameters?.trim() || '');
+  const shellCommand = displaySuffix
+    ? `pnpm --filter ${projectName} ${targetCommand} ${displaySuffix}`
+    : `pnpm --filter ${projectName} ${targetCommand}`;
   try {
     metricsCollector.reset();
     const cacher = CacherFactory.getCacher();
@@ -23,7 +53,7 @@ const execute = async (buildPath: string, targetCommand: string, hash: string, r
     if (project === undefined) throw new Error('Could not read build path in execute method!');
     workerpool.workerEmit(`Running ${targetCommand} command for => ${project}`);
     const executeStart = process.hrtime();
-    const commandOutput = execSync(shellCommand, { cwd: ROOT_PATH, encoding: 'utf-8' });
+    const { output: commandOutput } = runPnpmTarget(projectName, targetCommand, commandParameters);
     const execTime = process.hrtime(executeStart);
     await recordOutputStats(root, outputs, commandOutput);
     if (noCache) return { output: commandOutput, execTime, metrics: metricsCollector.snapshot() };
