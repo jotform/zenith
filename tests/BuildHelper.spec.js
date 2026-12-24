@@ -61,4 +61,61 @@ describe('BuildHelper tests', () => {
             await helper.pool.terminate(true);
         }
     })
+
+    test('builder awaits async getCommandParameters on MISS and skips it on cache HIT', async () => {
+        const helper = new BuildHelper('test:unit', '1', false);
+        const origProjects = ConfigHelperInstance.projects;
+        const origGetConfig = ConfigHelperInstance.getConfig;
+        try {
+            const getCommandParameters = jest.fn(async () => ['--findRelatedTests', 'src/index.ts', '--passWithNoTests']);
+            ConfigHelperInstance.projects = { '@jotforminc/zenith': '.' };
+            ConfigHelperInstance.getConfig = () => ({
+                'test:unit': {
+                    script: 'test',
+                    outputs: ['stdout'],
+                    constantDependencies: [],
+                    getCommandParameters,
+                },
+            });
+
+            const expectedHash = await helper.hasher.getHash(path.resolve('.'), 'test', false, undefined, [], []);
+            helper.execute = jest.fn().mockResolvedValue({ output: 'ok', execTime: [0, 1000] });
+            helper.buildResolver = jest.fn().mockResolvedValue(undefined);
+
+            // Cache HIT: callback should NOT be called
+            helper.anotherJob = jest.fn().mockResolvedValue({ result: true });
+            await helper.builder('@jotforminc/zenith');
+            expect(getCommandParameters).not.toHaveBeenCalled();
+
+            // Cache MISS: async callback should be awaited and forwarded without altering hash
+            helper.anotherJob = jest.fn().mockResolvedValue({ result: 'Cache not found' });
+            await helper.builder('@jotforminc/zenith');
+
+            expect(getCommandParameters).toHaveBeenCalledTimes(1);
+            expect(getCommandParameters).toHaveBeenCalledWith(helper, '@jotforminc/zenith', '.');
+            expect(helper.anotherJob).toHaveBeenCalledWith(
+                expectedHash,
+                '.',
+                'stdout',
+                'test',
+                false,
+                false,
+            );
+            expect(helper.execute).toHaveBeenCalledWith(
+                expect.any(String),
+                'test',
+                expectedHash,
+                '.',
+                ['stdout'],
+                '@jotforminc/zenith',
+                undefined,
+                false,
+                ['--findRelatedTests', 'src/index.ts', '--passWithNoTests'],
+            );
+        } finally {
+            ConfigHelperInstance.projects = origProjects;
+            ConfigHelperInstance.getConfig = origGetConfig;
+            await helper.pool.terminate(true);
+        }
+    })
 })

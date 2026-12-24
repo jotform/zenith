@@ -22,9 +22,19 @@ export default class WorkerHelper {
     this.buildConfigJSON = ConfigHelper.buildConfigJSON;
   }
 
-  async execute(buildPath: string, command: string, hash: string, root: string, outputs: Array<string>, projectName: string, requiredFiles: string[] | undefined, noCache = false) : Promise<CommandExecutionOutput> {
+  async execute(
+    buildPath: string,
+    command: string,
+    hash: string,
+    root: string,
+    outputs: Array<string>,
+    projectName: string,
+    requiredFiles: string[] | undefined,
+    noCache = false,
+    commandParameters?: string | Array<string>,
+  ) : Promise<CommandExecutionOutput> {
     try {
-      return await this.pool.exec('execute', [buildPath, command, hash, root, outputs, projectName, requiredFiles, noCache], {
+      return await this.pool.exec('execute', [buildPath, command, hash, root, outputs, projectName, requiredFiles, noCache, commandParameters], {
         on: message => Logger.log(3, message)
       }) as CommandExecutionOutput;
     } catch (error) {
